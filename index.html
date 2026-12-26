@@ -1,0 +1,1105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Portal arcano editable</title>
+<link rel="icon" href="data:,">
+<style>
+  :root { --acento: #8b5cf6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #07060f; color: #eeeaff; font: 14px/1.4 system-ui, sans-serif; }
+  canvas { display: block; touch-action: none; }
+  #panel { position: fixed; top: 52px; right: 0; bottom: 0; width: 320px; overflow-y: auto; padding: 10px 14px 20px; background: rgba(14,12,28,.92); border-left: 2px solid var(--acento); z-index: 2; }
+  #panel.oculto { display: none; }
+  #toggle { position: fixed; top: 10px; right: 10px; z-index: 3; }
+  h1 { font-size: 18px; margin: 0; }
+  #estado { margin: 2px 0 10px; color: #cfc8f5; }
+  details { border-top: 1px solid #3a3560; padding: 6px 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 2px 0; }
+  .fila { display: grid; grid-template-columns: 1fr 1.3fr; align-items: center; gap: 8px; margin: 6px 0; }
+  .botones { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button, select, input[type=number], textarea { background: #231f42; border: 1px solid #6d65a8; border-radius: 6px; }
+  button { padding: 5px 10px; cursor: pointer; }
+  button[aria-pressed=true] { background: #4c3a99; border-color: #fff; }
+  select, input[type=number] { padding: 4px; width: 100%; min-width: 0; }
+  input[type=range] { width: 100%; accent-color: var(--acento); }
+  input[type=color] { width: 100%; height: 28px; border: 0; padding: 0; background: none; }
+  textarea { width: 100%; height: 110px; padding: 6px; font: 12px monospace; resize: vertical; }
+  :focus-visible { outline: 3px solid #fde047; outline-offset: 2px; }
+  #mensaje { min-height: 1.4em; white-space: pre-line; color: #fde68a; overflow-wrap: anywhere; }
+  .nota { color: #bdb6e3; font-size: 12px; }
+  .capa { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; background: #07060f; z-index: 10; }
+  .capa[hidden] { display: none; }
+  .capa div { max-width: 520px; white-space: pre-line; }
+  @media (max-width: 700px) {
+    #panel { top: auto; left: 0; width: auto; height: 48vh; border-left: 0; border-top: 2px solid var(--acento); padding-top: 12px; }
+  }
+</style>
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.188.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="vista"></div>
+
+<button id="toggle" type="button" aria-controls="panel" aria-expanded="true">☰ Panel (H)</button>
+<aside id="panel" aria-label="Controles de la escena">
+  <h1>Portal arcano editable</h1>
+  <p id="estado" role="status">Estado: Reposo</p>
+
+  <div class="fila"><label for="f-preset">Preset</label>
+    <select id="f-preset" data-path="preset"><option value="arcano">Arcano</option><option value="forja">Forja</option><option value="vacio">Vacío</option><option value="personalizado">Personalizado</option></select></div>
+  <div class="fila"><label for="f-quality">Calidad</label>
+    <select id="f-quality" data-path="quality"><option value="baja">Baja</option><option value="media">Media</option><option value="alta">Alta</option></select></div>
+  <div class="botones" role="group" aria-label="Estado del portal">
+    <button type="button" data-state="idle">Reposo</button><button type="button" data-state="charging">Cargar</button><button type="button" data-state="activated">Activar</button>
+  </div>
+
+  <details open><summary>Colores</summary>
+    <div class="fila"><label for="f-pc">Portal</label><input id="f-pc" type="color" data-path="portal.color"></div>
+    <div class="fila"><label for="f-pi">Interior</label><input id="f-pi" type="color" data-path="portal.innerColor"></div>
+    <div class="fila"><label for="f-cc">Cristal</label><input id="f-cc" type="color" data-path="crystal.color"></div>
+    <div class="fila"><label for="f-lc">Luz</label><input id="f-lc" type="color" data-path="lighting.portalLightColor"></div>
+  </details>
+  <details open><summary>Ajustes</summary>
+    <div class="fila"><label for="f-gl">Intensidad portal</label><input id="f-gl" type="range" min="0" max="3" step="0.05" data-path="portal.glowIntensity"></div>
+    <div class="fila"><label for="f-rs">Vel. anillos</label><input id="f-rs" type="range" min="0" max="2" step="0.05" data-path="portal.ringSpeed"></div>
+    <div class="fila"><label for="f-cs">Vel. cristales</label><input id="f-cs" type="range" min="0" max="3" step="0.05" data-path="crystal.speed"></div>
+    <div class="fila"><label for="f-fd">Niebla</label><input id="f-fd" type="range" min="0" max="0.12" step="0.005" data-path="environment.fogDensity"></div>
+    <div class="fila"><label for="f-pn">Partículas</label><input id="f-pn" type="range" min="0" max="3000" step="50" data-path="environment.particleCount"></div>
+    <div class="fila"><label for="f-li">Luz del portal</label><input id="f-li" type="range" min="0" max="80" step="1" data-path="lighting.portalLightIntensity"></div>
+    <div class="fila"><label for="f-ts">Escala de tiempo</label><input id="f-ts" type="range" min="0" max="3" step="0.1" data-path="animation.timeScale"></div>
+    <div class="fila"><label for="f-seed">Semilla</label><input id="f-seed" type="number" min="0" max="4294967295" step="1"></div>
+    <div class="botones"><button type="button" data-action="regenerar">Regenerar entorno</button></div>
+    <label><input type="checkbox" data-path="lighting.shadows"> Sombras (media/alta)</label><br>
+    <label><input type="checkbox" data-path="camera.autoRotate"> Rotación automática</label><br>
+    <label><input type="checkbox" data-path="animation.paused"> Pausa</label><br>
+    <label><input type="checkbox" data-path="animation.reducedMotion"> Movimiento reducido</label>
+  </details>
+  <details open><summary>Cámara</summary>
+    <div class="botones">
+      <button type="button" data-view="general">Vista general</button><button type="button" data-view="frontal">Frontal</button>
+      <button type="button" data-view="detalle">Detalle del cristal</button><button type="button" data-view="cenital">Cenital</button>
+    </div>
+  </details>
+  <details><summary>Configuración (JSON)</summary>
+    <label for="f-json">JSON para exportar o importar</label>
+    <textarea id="f-json" spellcheck="false" placeholder="Pega aquí una configuración y pulsa Importar"></textarea>
+    <div class="botones">
+      <button type="button" data-action="exportar">Exportar JSON</button><button type="button" data-action="importar">Importar JSON</button>
+      <button type="button" data-action="copiar">Copiar configuración</button><button type="button" data-action="restablecer">Restablecer</button>
+    </div>
+    <label><input id="f-persist" type="checkbox"> Guardar en este navegador y en la URL</label>
+  </details>
+  <div class="botones"><button type="button" data-action="captura">Captura PNG</button></div>
+  <div id="mensaje" role="alert"></div>
+  <p id="stats" class="nota">FPS: —</p>
+  <p class="nota">Arrastra para girar · Rueda o pellizco para acercar · Espacio: siguiente estado · R: cámara inicial · H: panel</p>
+</aside>
+
+<div id="carga" class="capa"><div>Invocando el portal…</div></div>
+<div id="error" class="capa" role="alertdialog" hidden><div id="error-texto"></div></div>
+
+<script>
+// Script clásico: funciona aunque falle la descarga del módulo principal.
+(function () {
+  window.__showFatal = function (titulo, detalle) {
+    document.getElementById('carga').hidden = true;
+    document.getElementById('error-texto').textContent = titulo + '\n\n' + detalle +
+      '\n\nRecuperación:\n1. Comprueba tu conexión a cdn.jsdelivr.net.\n2. Sirve el archivo por HTTP (python -m http.server).\n3. Usa un navegador actualizado con aceleración por hardware.\n4. Recarga; si persiste, borra lo que haya tras # en la URL.';
+    document.getElementById('error').hidden = false;
+  };
+  window.addEventListener('error', function (e) {
+    if (e.target && e.target.tagName === 'SCRIPT') window.__showFatal('No se pudo cargar Three.js', 'La descarga del CDN falló.');
+    else if (e.message) window.__showFatal('Error en la aplicación', e.message);
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) { window.__showFatal('Error no capturado', String(e.reason)); });
+  setTimeout(function () { if (!window.__PORTAL_APP__ && document.getElementById('error').hidden) window.__showFatal('La escena no arrancó', 'Tiempo de espera agotado al cargar.'); }, 20000);
+})();
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+/* ============ 1. CONFIGURACIÓN POR DEFECTO Y ESQUEMA ============ */
+const DEFAULT_CONFIG = {
+  seed: 260626,
+  quality: 'alta',
+  preset: 'arcano',
+  portal: { color: '#8b5cf6', innerColor: '#22d3ee', radius: 2.35, ringSpeed: 0.35, runeCount: 36, glowIntensity: 1.4, shaderIntensity: 1 },
+  crystal: { color: '#67e8f9', count: 7, speed: 1, orbitRadius: 3.1, floatAmplitude: 0.18 },
+  environment: { rockCount: 90, pillarCount: 6, particleCount: 900, fogDensity: 0.035, groundRadius: 9,
+    fogColor: '#120e26', skyTop: '#05040d', skyBottom: '#2a1d52', stoneColor: '#8d879c', particleColor: '#a5b4fc' },
+  lighting: { ambientIntensity: 0.35, keyIntensity: 2.4, portalLightIntensity: 28, portalLightColor: '#8b5cf6', shadows: true },
+  camera: { position: { x: 6.4, y: 4.1, z: 8.2 }, target: { x: 0, y: 2.2, z: 0 }, fov: 45, autoRotate: false },
+  animation: { paused: false, timeScale: 1, state: 'idle', reducedMotion: false }
+};
+
+// Reglas: ['num'|'int', mín, máx] | ['color'] | ['bool'] | ['text', largo] | ['enum', [...]]
+const COLOR = ['color'], BOOL = ['bool'];
+const num = (a, b) => ['num', a, b];
+const int = (a, b) => ['int', a, b];
+const vec = () => ({ x: num(-30, 30), y: num(-30, 30), z: num(-30, 30) });
+const SCHEMA = {
+  seed: int(0, 4294967295), quality: ['enum', ['baja', 'media', 'alta']], preset: ['text', 40],
+  portal: { color: COLOR, innerColor: COLOR, radius: num(1.6, 3.2), ringSpeed: num(0, 2), runeCount: int(0, 96), glowIntensity: num(0, 3), shaderIntensity: num(0, 2.5) },
+  crystal: { color: COLOR, count: int(0, 24), speed: num(0, 3), orbitRadius: num(2.8, 5), floatAmplitude: num(0, 0.6) },
+  environment: { rockCount: int(0, 400), pillarCount: int(0, 12), particleCount: int(0, 3000), fogDensity: num(0, 0.12), groundRadius: num(7, 14),
+    fogColor: COLOR, skyTop: COLOR, skyBottom: COLOR, stoneColor: COLOR, particleColor: COLOR },
+  lighting: { ambientIntensity: num(0, 2), keyIntensity: num(0, 8), portalLightIntensity: num(0, 80), portalLightColor: COLOR, shadows: BOOL },
+  camera: { position: vec(), target: vec(), fov: num(25, 75), autoRotate: BOOL },
+  animation: { paused: BOOL, timeScale: num(0, 3), state: ['enum', ['idle', 'charging', 'activated']], reducedMotion: BOOL }
+};
+
+const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+/** Clona, completa con `base`, limita rangos y descarta tipos incorrectos. Nunca lanza. */
+function validateConfig(input, base = DEFAULT_CONFIG) {
+  const warnings = [];
+  const check = ([type, a, b], value, fallback, path) => {
+    if (value === undefined) return fallback;
+    const reject = (why) => { warnings.push(`${path}: ${why}; se conserva ${fallback}`); return fallback; };
+    if (type === 'color') return normalizeHex(value) ?? reject('color hexadecimal inválido');
+    if (type === 'bool') return typeof value === 'boolean' ? value : reject('se esperaba true o false');
+    if (type === 'text') return typeof value === 'string' && value.length > 0 && value.length <= a ? value : reject('texto inválido');
+    if (type === 'enum') return a.includes(value) ? value : reject(`debe ser ${a.join(', ')}`);
+    if (typeof value !== 'number' || !Number.isFinite(value)) return reject('se esperaba un número');
+    const out = clamp(type === 'int' ? Math.round(value) : value, a, b);
+    if (out !== value) warnings.push(`${path}: ajustado a ${out}`);
+    return out;
+  };
+  const walk = (schema, source, fallback, path) => {
+    if (source !== undefined && !isObject(source)) { warnings.push(`${path || 'raíz'}: se esperaba un objeto`); source = undefined; }
+    const out = {};
+    for (const key of Object.keys(schema)) {
+      const value = source && Object.hasOwn(source, key) ? source[key] : undefined;
+      const sub = path ? `${path}.${key}` : key;
+      out[key] = Array.isArray(schema[key]) ? check(schema[key], value, fallback[key], sub) : walk(schema[key], value, fallback[key], sub);
+    }
+    if (source) for (const key of Object.keys(source)) if (!Object.hasOwn(schema, key)) warnings.push(`${path ? path + '.' : ''}${key}: clave desconocida, ignorada`);
+    return out;
+  };
+  return { config: walk(SCHEMA, input, base, ''), warnings };
+}
+
+/* ============ 2. UTILIDADES ============ */
+function clamp(v, a, b) { return Math.min(b, Math.max(a, v)); }
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
+/** RNG determinista mulberry32: devuelve una función que produce valores en [0,1). */
+function createRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+function normalizeHex(value) {
+  if (typeof value !== 'string' || !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value)) return null;
+  const hex = value.length === 4 ? '#' + [...value.slice(1)].map((c) => c + c).join('') : value;
+  return hex.toLowerCase();
+}
+const hexToRgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+
+/* ============ 3. PRESETS, CALIDAD Y ESTADOS ============ */
+function makePreset(name, portal, crystal, environment, lighting) {
+  const d = DEFAULT_CONFIG;
+  return { preset: name, portal: { ...d.portal, ...portal }, crystal: { ...d.crystal, ...crystal },
+    environment: { ...d.environment, ...environment }, lighting: { ...d.lighting, ...lighting } };
+}
+const PRESETS = {
+  arcano: makePreset('arcano', {}, {}, {}, {}),
+  forja: makePreset('forja',
+    { color: '#f97316', innerColor: '#facc15', ringSpeed: 0.55, glowIntensity: 1.6 },
+    { color: '#fb7185', speed: 1.3, count: 9 },
+    { fogColor: '#2a0f08', skyTop: '#120403', skyBottom: '#6b2410', stoneColor: '#9a8175', particleColor: '#ff8a1f', fogDensity: 0.03, particleCount: 1400 },
+    { portalLightColor: '#ff6a2a', portalLightIntensity: 34, keyIntensity: 2.8, ambientIntensity: 0.4 }),
+  vacio: makePreset('vacio',
+    { color: '#1d4ed8', innerColor: '#f0abfc', ringSpeed: 0.2, glowIntensity: 2 },
+    { color: '#f8fafc', speed: 0.6, count: 5, orbitRadius: 3.6 },
+    { fogColor: '#030617', skyTop: '#000004', skyBottom: '#0b1553', stoneColor: '#6f7690', particleColor: '#f5d0fe', fogDensity: 0.065, particleCount: 600 },
+    { portalLightColor: '#d946ef', portalLightIntensity: 42, keyIntensity: 3.6, ambientIntensity: 0.12 })
+};
+const QUALITY = { baja: { dpr: 1, shadow: 0, particles: 0.4 }, media: { dpr: 1.5, shadow: 1024, particles: 0.7 }, alta: { dpr: 2, shadow: 2048, particles: 1 } };
+const STATES = {
+  idle:      { label: 'Reposo',   ring: 1,   shader: 1,   light: 1,   flow: 1,   density: 0.65, lift: 0,    sync: 0, pulse: 0,    orbit: 1 },
+  charging:  { label: 'Cargando', ring: 3.2, shader: 1.5, light: 1.6, flow: 2.4, density: 0.85, lift: 0.15, sync: 0, pulse: 0.15, orbit: 1.9 },
+  activated: { label: 'Activado', ring: 2.2, shader: 1.9, light: 2,   flow: 1.8, density: 1,    lift: 0.75, sync: 1, pulse: 1,    orbit: 1.4 }
+};
+const MIX_KEYS = Object.keys(STATES.idle).filter((k) => k !== 'label');
+const STORAGE_KEY = 'portal-arcano-config';
+const PEDESTAL_TOP = 0.9;
+const BASE_RADIUS = 2.35; // Radio de modelado; otros radios escalan el grupo del portal.
+
+/* ============ 4. SHADERS ============ */
+const UV_VERTEX = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
+const VORTEX_FRAGMENT = `
+uniform float uTime, uIntensity, uActivation; uniform vec3 uColor, uInner; varying vec2 vUv;
+float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7))) * 43758.5453); }
+float noise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+float fbm(vec2 p){ float v=0.0, a=0.5; for(int i=0;i<4;i++){ v+=a*noise(p); p*=2.03; a*=0.5; } return v; }
+void main(){
+  vec2 p = vUv*2.0-1.0; float r = length(p); if(r>1.0) discard;
+  float s = atan(p.y,p.x) + r*(5.0+uActivation*3.0) - uTime*1.4;
+  float n = fbm(vec2(cos(s),sin(s))*r*3.0 + uTime*0.25);
+  float arms = 0.5 + 0.5*sin(s*4.0 + n*5.0);
+  float rim = smoothstep(0.72,0.97,r) * (1.0-smoothstep(0.97,1.0,r));
+  vec3 c = mix(uColor, uInner, smoothstep(0.25,0.85, n*arms + (1.0-r)*0.3));
+  c *= 0.12 + arms*n*1.1;
+  c += uInner * (rim*1.4 + pow(1.0-r,3.0)*uActivation*0.7);
+  gl_FragColor = vec4(c*uIntensity, clamp(0.55+n*0.35+rim, 0.0, 1.0));
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+const SKY_VERTEX = `varying float vH; void main(){ vH = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`;
+const SKY_FRAGMENT = `uniform vec3 uTop, uBottom; varying float vH;
+void main(){ gl_FragColor = vec4(mix(uBottom, uTop, smoothstep(-0.05,0.65,vH)), 1.0);
+  #include <colorspace_fragment>
+}`;
+const RUNE_VERTEX = `
+attribute float aGlyph; varying vec2 vUv; varying float vPhase;
+void main(){
+  vUv = (uv + vec2(mod(aGlyph,4.0), floor(aGlyph/4.0))) * 0.25;
+  vPhase = atan(instanceMatrix[3].y, instanceMatrix[3].x);
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position,1.0);
+}`;
+const RUNE_FRAGMENT = `
+uniform sampler2D uMap; uniform vec3 uColor; uniform float uTime, uIntensity; varying vec2 vUv; varying float vPhase;
+void main(){
+  float a = texture2D(uMap, vUv).r; if(a<0.05) discard;
+  float wave = 0.65 + 0.35*sin(vPhase*3.0 - uTime*2.0);
+  gl_FragColor = vec4(mix(uColor, vec3(1.0), 0.35) * wave * uIntensity, a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+// Partículas: el ascenso y reciclaje ocurren en la GPU. position = (radio, fase, ángulo).
+const DUST_VERTEX = `
+attribute vec2 aData; uniform float uTime, uScale, uFog; varying float vAlpha;
+void main(){
+  float life = fract(position.y + uTime*aData.x);
+  float ang = position.z + life*1.6;
+  vec3 p = vec3(cos(ang)*position.x, 0.05 + life*6.5, sin(ang)*position.x);
+  vec4 mv = modelViewMatrix * vec4(p,1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = min(aData.y * uScale / -mv.z, 24.0);
+  vAlpha = sin(life*3.14159265) * exp(-uFog*uFog*mv.z*mv.z);
+}`;
+const DUST_FRAGMENT = `
+uniform vec3 uColor; uniform float uOpacity; varying float vAlpha;
+void main(){
+  float d = length(gl_PointCoord - 0.5); if(d>0.5) discard;
+  gl_FragColor = vec4(uColor, smoothstep(0.5,0.05,d) * vAlpha * uOpacity);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}`;
+
+/* ============ APLICACIÓN ============ */
+class PortalApp {
+  constructor() {
+    this.ui = Object.fromEntries(['panel', 'toggle', 'estado', 'mensaje', 'stats', 'carga', 'vista'].map((id) => [id, document.getElementById(id)]));
+    this.seedInput = document.getElementById('f-seed');
+    this.jsonBox = document.getElementById('f-json');
+    this.persistBox = document.getElementById('f-persist');
+    this.abort = new AbortController();
+    this.config = null;
+    this.keys = {};                       // Claves de reconstrucción
+    this.mix = { ...STATES.idle };        // Valores interpolados de la máquina de estados
+    this.clockShader = 0; this.clockCrystal = 0; this.clockDust = 0; this.clockPulse = 0;
+    this.outerAngle = 0; this.innerAngle = 0;
+    this.frames = 0; this.statsTime = 0; this.objectCount = 0;
+    this.dummy = new THREE.Object3D();    // Reutilizado: cero asignaciones por frame
+    this.tween = { active: false, t: 0, fromP: new THREE.Vector3(), toP: new THREE.Vector3(), fromT: new THREE.Vector3(), toT: new THREE.Vector3() };
+    this.frame = this.frame.bind(this);
+  }
+
+  /* ---------- 4b. Renderer, escena, cámara y controles ---------- */
+  initCore() {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const r = this.renderer;
+    r.outputColorSpace = THREE.SRGBColorSpace;
+    r.toneMapping = THREE.ACESFilmicToneMapping;
+    r.shadowMap.enabled = true;
+    r.shadowMap.type = THREE.PCFShadowMap; // PCFSoft fue retirado; la suavidad la da shadow.radius
+    r.debug.onShaderError = () => window.__showFatal('Error de shader', 'La GPU no pudo compilar un material.');
+    this.ui.vista.appendChild(r.domElement);
+    r.domElement.setAttribute('aria-label', 'Escena 3D del portal arcano');
+    this.scene = new THREE.Scene();
+    this.scene.name = 'EscenaPortal';
+    this.scene.fog = new THREE.FogExp2(0x000000, 0.035);
+    this.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 200);
+    this.camera.name = 'CamaraPrincipal';
+    const c = this.controls = new OrbitControls(this.camera, r.domElement);
+    c.enableDamping = true; c.enablePan = false; c.autoRotateSpeed = 0.8;
+    c.minDistance = 2.5; c.maxDistance = 22; c.maxPolarAngle = Math.PI * 0.49;
+    c.addEventListener('start', () => { this.tween.active = false; });
+    this.timer = new THREE.Timer(); // Sustituye a THREE.Clock, obsoleto desde r183
+  }
+
+  /* ---------- 5. Texturas y materiales procedurales ---------- */
+  canvasTexture(size, draw) {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    draw(canvas.getContext('2d'), size);
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 4;
+    this.textures.push(tex);
+    return tex;
+  }
+
+  drawGlyph(g, rng, x, y, s) {
+    g.beginPath();
+    g.moveTo(x, y - s / 2); g.lineTo(x, y + s / 2);
+    for (let i = 0; i < 3; i++) {
+      g.moveTo(x, y + (Math.floor(rng() * 3) - 1) * s / 2);
+      g.lineTo(x + (rng() < 0.5 ? -1 : 1) * s * 0.3, y + (Math.floor(rng() * 5) - 2) * s / 4);
+    }
+    g.stroke();
+  }
+
+  initMaterials() {
+    this.textures = [];
+    const rng = createRng(77);
+    const stoneBase = (g, s) => {
+      g.fillStyle = '#b8b4c0'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < s * 14; i++) {
+        const v = 100 + rng() * 140;
+        g.fillStyle = `rgba(${v},${v},${v + 8},0.35)`;
+        g.fillRect(rng() * s, rng() * s, 1 + rng() * 5, 1 + rng() * 5);
+      }
+      g.strokeStyle = 'rgba(25,20,35,0.5)'; g.lineWidth = 1.5;
+      for (let i = 0; i < 26; i++) {
+        let x = rng() * s, y = rng() * s;
+        g.beginPath(); g.moveTo(x, y);
+        for (let k = 0; k < 5; k++) { x += (rng() - 0.5) * s * 0.08; y += (rng() - 0.5) * s * 0.08; g.lineTo(x, y); }
+        g.stroke();
+      }
+    };
+    const rings = (g, s, color, runes) => {
+      const c = s / 2;
+      g.strokeStyle = color; g.lineCap = 'round';
+      for (const [rad, w] of [[0.22, 3], [0.38, 6], [0.41, 2], [0.62, 3], [0.82, 7], [0.95, 3]]) {
+        g.lineWidth = w; g.beginPath(); g.arc(c, c, rad * c, 0, Math.PI * 2); g.stroke();
+      }
+      g.lineWidth = 3;
+      for (const [rad, count] of [[0.5, 16], [0.72, 28]]) for (let i = 0; i < count; i++) {
+        const a = (i / count) * Math.PI * 2;
+        g.save(); g.translate(c + Math.cos(a) * rad * c, c + Math.sin(a) * rad * c); g.rotate(a + Math.PI / 2);
+        this.drawGlyph(g, runes, 0, 0, s * 0.045); g.restore();
+      }
+    };
+    const stone = this.canvasTexture(512, stoneBase);
+    stone.wrapS = stone.wrapT = THREE.RepeatWrapping;
+    const ground = this.canvasTexture(1024, (g, s) => { stoneBase(g, s); rings(g, s, 'rgba(20,16,32,0.85)', createRng(5)); });
+    const groundRunes = this.canvasTexture(1024, (g, s) => { g.fillStyle = '#000'; g.fillRect(0, 0, s, s); rings(g, s, '#9a9a9a', createRng(5)); });
+    const metal = this.canvasTexture(256, (g, s) => {
+      g.fillStyle = '#c9c6d6'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < 700; i++) { g.fillStyle = rng() < 0.5 ? 'rgba(255,255,255,0.18)' : 'rgba(40,36,60,0.22)'; g.fillRect(rng() * s, rng() * s, 20 + rng() * 80, 1); }
+      g.strokeStyle = 'rgba(30,24,50,0.8)'; g.lineWidth = 5;
+      for (let i = 0; i < 4; i++) this.drawGlyph(g, rng, 32 + i * 64, s / 2, 60);
+    });
+    metal.wrapS = metal.wrapT = THREE.RepeatWrapping;
+    metal.repeat.set(10, 1);
+    const atlas = this.canvasTexture(512, (g, s) => {
+      g.fillStyle = '#000'; g.fillRect(0, 0, s, s);
+      g.strokeStyle = '#fff'; g.lineWidth = 9; g.lineCap = 'round';
+      const glyphs = createRng(9);
+      for (let i = 0; i < 16; i++) this.drawGlyph(g, glyphs, 64 + (i % 4) * 128, 64 + Math.floor(i / 4) * 128, 84);
+    });
+    atlas.colorSpace = THREE.NoColorSpace;
+    const glow = this.canvasTexture(128, (g, s) => {
+      const grad = g.createRadialGradient(s / 2, s / 2, 0, s / 2, s / 2, s / 2);
+      grad.addColorStop(0, 'rgba(255,255,255,1)'); grad.addColorStop(0.35, 'rgba(255,255,255,0.35)'); grad.addColorStop(1, 'rgba(255,255,255,0)');
+      g.fillStyle = grad; g.fillRect(0, 0, s, s);
+    });
+
+    const std = (p) => new THREE.MeshStandardMaterial(p);
+    const additive = { transparent: true, blending: THREE.AdditiveBlending, depthWrite: false };
+    this.mat = {
+      stone: std({ map: stone, bumpMap: stone, bumpScale: 1.5, roughness: 0.92, metalness: 0.02 }),
+      rock: std({ map: stone, roughness: 0.96, metalness: 0, flatShading: true }),
+      ground: std({ map: ground, bumpMap: ground, bumpScale: 1.2, emissiveMap: groundRunes, roughness: 0.88, metalness: 0.05 }),
+      metal: std({ color: '#a7a2bd', map: metal, roughness: 0.34, metalness: 0.78 }),
+      segment: std({ color: '#6f6a85', map: metal, roughness: 0.45, metalness: 0.6 }),
+      trim: std({ color: '#2b2740', roughness: 0.4, metalness: 0.7 }),
+      crystal: std({ roughness: 0.14, metalness: 0.25, flatShading: true }),
+      vortex: new THREE.ShaderMaterial({ vertexShader: UV_VERTEX, fragmentShader: VORTEX_FRAGMENT, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        uniforms: { uTime: { value: 0 }, uIntensity: { value: 1 }, uActivation: { value: 0 }, uColor: { value: new THREE.Color() }, uInner: { value: new THREE.Color() } } }),
+      sky: new THREE.ShaderMaterial({ vertexShader: SKY_VERTEX, fragmentShader: SKY_FRAGMENT, side: THREE.BackSide, depthWrite: false,
+        uniforms: { uTop: { value: new THREE.Color() }, uBottom: { value: new THREE.Color() } } }),
+      rune: new THREE.ShaderMaterial({ vertexShader: RUNE_VERTEX, fragmentShader: RUNE_FRAGMENT, side: THREE.DoubleSide, ...additive,
+        uniforms: { uMap: { value: atlas }, uColor: { value: new THREE.Color() }, uTime: { value: 0 }, uIntensity: { value: 1 } } }),
+      dust: new THREE.ShaderMaterial({ vertexShader: DUST_VERTEX, fragmentShader: DUST_FRAGMENT, ...additive,
+        uniforms: { uTime: { value: 0 }, uScale: { value: 700 }, uFog: { value: 0.035 }, uColor: { value: new THREE.Color() }, uOpacity: { value: 0.8 } } }),
+      glow: new THREE.SpriteMaterial({ map: glow, ...additive }),
+      halo: new THREE.SpriteMaterial({ map: glow, ...additive }),
+      wave: new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, ...additive })
+    };
+  }
+
+  mesh(name, geometry, material, parent, shadows = true) {
+    const m = new THREE.Mesh(geometry, material);
+    m.name = name; m.castShadow = shadows; m.receiveShadow = shadows;
+    parent.add(m);
+    return m;
+  }
+
+  group(name, parent = this.scene) {
+    const g = new THREE.Group();
+    g.name = name; parent.add(g);
+    return g;
+  }
+
+  /* ---------- 6. Entorno ---------- */
+  buildStatic() {
+    this.sky = this.mesh('CupulaCielo', new THREE.SphereGeometry(80, 32, 20), this.mat.sky, this.scene, false);
+    this.ground = this.mesh('Suelo', new THREE.CircleGeometry(1, 128), this.mat.ground, this.scene, false);
+    this.ground.rotation.x = -Math.PI / 2;
+    this.ground.receiveShadow = true;
+    const pedestal = this.group('Pedestal');
+    [3, 2.4, 1.8].forEach((radius, i) => {
+      const step = this.mesh(`PedestalNivel${i + 1}`, new THREE.CylinderGeometry(radius, radius + 0.12, 0.3, 48), this.mat.stone, pedestal);
+      step.position.y = 0.15 + i * 0.3;
+      const trim = this.mesh(`PedestalMoldura${i + 1}`, new THREE.TorusGeometry(radius - 0.08, 0.025, 6, 96), this.mat.trim, pedestal, false);
+      trim.rotation.x = Math.PI / 2; trim.position.y = 0.31 + i * 0.3;
+    });
+    this.environment = this.group('Entorno');
+    this.unitBox = new THREE.BoxGeometry(1, 1, 1);
+    this.shaftGeo = new THREE.CylinderGeometry(0.85, 1, 1, 8);
+    this.chunkGeo = new THREE.DodecahedronGeometry(1, 0);
+  }
+
+  disposeEnvironment() {
+    for (const child of this.environment.children) child.dispose(); // Buffers de instancia
+    this.environment.clear();
+    this.rockGeo?.dispose();
+    this.rockGeo = null;
+  }
+
+  instanced(name, geometry, material, count) {
+    const m = new THREE.InstancedMesh(geometry, material, count);
+    m.name = name; m.castShadow = true; m.receiveShadow = true;
+    this.environment.add(m);
+    return m;
+  }
+
+  setInstance(mesh, i, x, y, z, rx, ry, rz, sx, sy, sz) {
+    const d = this.dummy;
+    d.position.set(x, y, z); d.rotation.set(rx, ry, rz); d.scale.set(sx, sy, sz);
+    d.updateMatrix();
+    mesh.setMatrixAt(i, d.matrix);
+  }
+
+  buildEnvironment() {
+    this.disposeEnvironment();
+    const { seed, environment: env } = this.config;
+    const rng = createRng(seed ^ 0x51f15e);
+    // Roca deformada: los vértices duplicados reciben el mismo desplazamiento
+    this.rockGeo = new THREE.IcosahedronGeometry(1, 0);
+    const pos = this.rockGeo.attributes.position, cache = new Map();
+    for (let i = 0; i < pos.count; i++) {
+      const key = `${pos.getX(i).toFixed(3)},${pos.getY(i).toFixed(3)},${pos.getZ(i).toFixed(3)}`;
+      if (!cache.has(key)) cache.set(key, 0.7 + rng() * 0.6);
+      const k = cache.get(key);
+      pos.setXYZ(i, pos.getX(i) * k, pos.getY(i) * k, pos.getZ(i) * k);
+    }
+    this.rockGeo.computeVertexNormals();
+    const rocks = this.instanced('Rocas', this.rockGeo, this.mat.rock, env.rockCount);
+    const tint = new THREE.Color();
+    for (let i = 0; i < env.rockCount; i++) {
+      const a = rng() * Math.PI * 2, d = lerp(3.5, env.groundRadius - 0.25, Math.sqrt(rng()));
+      const s = 0.06 + Math.pow(rng(), 2.5) * 0.38;
+      this.setInstance(rocks, i, Math.sin(a) * d, s * 0.35, Math.cos(a) * d, rng() * 3, rng() * 6, rng() * 3, s, s * (0.5 + rng() * 0.6), s);
+      const v = 0.55 + rng() * 0.5;
+      rocks.setColorAt(i, tint.setRGB(v, v, v * (1 + rng() * 0.12)));
+    }
+    // Pilares rotos: se deja libre el arco frente a la cámara inicial
+    const n = env.pillarCount;
+    const bases = this.instanced('PilaresBase', this.unitBox, this.mat.stone, n);
+    const shafts = this.instanced('PilaresFuste', this.shaftGeo, this.mat.stone, n);
+    const tops = this.instanced('PilaresRotura', this.chunkGeo, this.mat.rock, n);
+    const debris = this.instanced('PilaresCaidos', this.shaftGeo, this.mat.stone, n);
+    const front = 0.66, gap = 0.75;
+    for (let i = 0; i < n; i++) {
+      const a = front + gap + ((i + 0.5 + (rng() - 0.5) * 0.4) / n) * (Math.PI * 2 - gap * 2);
+      const d = env.groundRadius * 0.66, x = Math.sin(a) * d, z = Math.cos(a) * d, h = 1.1 + rng() * 2.6;
+      this.setInstance(bases, i, x, 0.15, z, 0, a, 0, 1, 0.3, 1);
+      this.setInstance(shafts, i, x, 0.3 + h / 2, z, 0, rng() * 6, 0, 0.36, h, 0.36);
+      this.setInstance(tops, i, x, 0.3 + h, z, rng() * 3, rng() * 6, rng() * 3, 0.36, 0.22, 0.36);
+      this.setInstance(debris, i, x + (rng() - 0.5) * 1.6, 0.25, z + (rng() - 0.5) * 1.6, Math.PI / 2, 0, rng() * 6, 0.28, 0.5 + rng() * 0.7, 0.28);
+    }
+    for (const m of this.environment.children) m.computeBoundingSphere();
+  }
+
+  /* ---------- 7. Portal, cristales y partículas ---------- */
+  buildPortal() {
+    const p = this.portal = this.group('Portal');
+    this.outerRing = this.mesh('AnilloExterior', new THREE.TorusGeometry(BASE_RADIUS, 0.22, 20, 128), this.mat.metal, p);
+    this.segmentRing = this.group('AnilloSegmentado', p);
+    const arc = (Math.PI * 2) / 18;
+    const segments = new THREE.InstancedMesh(new THREE.TorusGeometry(2.02, 0.09, 8, 8, arc * 0.72), this.mat.segment, 18);
+    segments.name = 'Segmentos'; segments.castShadow = true;
+    for (let i = 0; i < 18; i++) this.setInstance(segments, i, 0, 0, 0, 0, 0, i * arc, 1, 1, 1);
+    segments.computeBoundingSphere();
+    this.segmentRing.add(segments);
+    this.disc = this.mesh('DiscoVortice', new THREE.CircleGeometry(1.95, 96), this.mat.vortex, p, false);
+    this.runeGroup = this.group('Runas', p);
+    this.runeGeo = new THREE.PlaneGeometry(1, 1);
+    this.backGlow = new THREE.Sprite(this.mat.glow);
+    this.backGlow.name = 'ResplandorPortal'; this.backGlow.position.z = -0.35; this.backGlow.scale.set(7.5, 7.5, 1);
+    p.add(this.backGlow);
+    this.wave = this.mesh('OndaPulso', new THREE.RingGeometry(0.97, 1, 96), this.mat.wave, p, false);
+
+    this.crystal = this.mesh('CristalCentral', new THREE.OctahedronGeometry(0.55), this.mat.crystal, this.scene);
+    this.halo = new THREE.Sprite(this.mat.halo);
+    this.halo.name = 'HaloCristal'; this.halo.scale.set(2.2, 2.8, 1);
+    this.crystal.add(this.halo);
+    this.satellites = new THREE.InstancedMesh(new THREE.OctahedronGeometry(0.2), this.mat.crystal, 24);
+    this.satellites.name = 'CristalesOrbitales'; this.satellites.castShadow = true; this.satellites.frustumCulled = false;
+    this.scene.add(this.satellites);
+  }
+
+  buildRunes() {
+    this.disposeRunes();
+    const n = this.config.portal.runeCount;
+    const rng = createRng(this.config.seed ^ 0xbeef);
+    const geo = this.runeGeo.clone();
+    const glyphs = new Float32Array(n * 2);
+    const runes = new THREE.InstancedMesh(geo, this.mat.rune, n * 2); // Cara frontal y trasera
+    runes.name = 'RunasInstanciadas';
+    const size = Math.min(0.3, (Math.PI * 2 * BASE_RADIUS / Math.max(n, 1)) * 0.75);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2, x = Math.cos(a) * BASE_RADIUS, y = Math.sin(a) * BASE_RADIUS;
+      glyphs[i * 2] = glyphs[i * 2 + 1] = Math.floor(rng() * 16);
+      this.setInstance(runes, i * 2, x, y, 0.232, 0, 0, a - Math.PI / 2, size, size, 1);
+      this.setInstance(runes, i * 2 + 1, x, y, -0.232, 0, 0, a - Math.PI / 2, size, size, 1);
+    }
+    geo.setAttribute('aGlyph', new THREE.InstancedBufferAttribute(glyphs, 1));
+    runes.computeBoundingSphere();
+    this.runeGroup.add(runes);
+  }
+
+  disposeRunes() {
+    for (const m of this.runeGroup.children) { m.geometry.dispose(); m.dispose(); }
+    this.runeGroup.clear();
+  }
+
+  buildParticles() {
+    this.disposeParticles();
+    const n = this.config.environment.particleCount;
+    const rng = createRng(this.config.seed ^ 0xd057);
+    const position = new Float32Array(n * 3), data = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      position.set([0.5 + Math.sqrt(rng()) * 6, rng(), rng() * Math.PI * 2], i * 3);
+      data.set([0.035 + rng() * 0.08, 0.018 + Math.pow(rng(), 3) * 0.06], i * 2);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geo.setAttribute('aData', new THREE.BufferAttribute(data, 2));
+    this.particles = new THREE.Points(geo, this.mat.dust);
+    this.particles.name = 'Particulas'; this.particles.frustumCulled = false;
+    this.scene.add(this.particles);
+  }
+
+  disposeParticles() {
+    if (!this.particles) return;
+    this.scene.remove(this.particles);
+    this.particles.geometry.dispose();
+    this.particles = null;
+  }
+
+  /* ---------- 8. Iluminación y sombras ---------- */
+  buildLights() {
+    const g = this.group('Luces');
+    this.ambient = new THREE.HemisphereLight('#c7d2fe', '#3b2f4a', 1);
+    this.ambient.name = 'LuzAmbiente';
+    this.keyLight = new THREE.DirectionalLight('#dbe4ff', 2.4);
+    this.keyLight.name = 'LuzPrincipal';
+    this.keyLight.position.set(5, 10, 6);
+    const s = this.keyLight.shadow;
+    Object.assign(s.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 30 });
+    s.bias = -0.0004; s.normalBias = 0.03; s.radius = 4;
+    this.portalLight = new THREE.PointLight('#8b5cf6', 28, 22, 2);
+    this.portalLight.name = 'LuzPortal';
+    g.add(this.ambient, this.keyLight, this.portalLight);
+  }
+
+  /* ---------- 3b. Estado y applyConfig ---------- */
+  get portalScale() { return this.config.portal.radius / BASE_RADIUS; }
+  get centerY() { return PEDESTAL_TOP + 2.52 * this.portalScale; }
+
+  applyConfig(input, { base = this.config ?? DEFAULT_CONFIG, persist = true, moveCamera = false, force = false } = {}) {
+    const { config, warnings } = validateConfig(input, base);
+    const prev = this.config;
+    this.config = config;
+    const { portal, crystal, environment: env, lighting, camera, animation } = config;
+
+    const m = this.mat;
+    m.vortex.uniforms.uColor.value.set(portal.color);
+    m.vortex.uniforms.uInner.value.set(portal.innerColor);
+    m.rune.uniforms.uColor.value.set(portal.innerColor);
+    for (const mat of [m.metal, m.segment, m.trim, m.ground]) mat.emissive.set(portal.color);
+    m.glow.color.set(portal.color);
+    m.wave.color.set(portal.innerColor);
+    m.crystal.color.set(crystal.color);
+    m.crystal.emissive.set(crystal.color);
+    m.halo.color.set(crystal.color);
+    for (const mat of [m.stone, m.ground, m.rock]) mat.color.set(env.stoneColor);
+    m.sky.uniforms.uTop.value.set(env.skyTop);
+    m.sky.uniforms.uBottom.value.set(env.skyBottom);
+    m.dust.uniforms.uColor.value.set(env.particleColor);
+    m.dust.uniforms.uFog.value = env.fogDensity;
+    this.scene.fog.color.set(env.fogColor);
+    this.scene.fog.density = env.fogDensity;
+    this.ambient.intensity = lighting.ambientIntensity * 4; // Escala visual del hemisférico
+    this.keyLight.intensity = lighting.keyIntensity;
+    this.portalLight.color.set(lighting.portalLightColor);
+
+    // Reconstrucciones: solo cuando cambian sus claves
+    const envKey = [config.seed, env.rockCount, env.pillarCount, env.groundRadius].join('|');
+    const runeKey = [config.seed, portal.runeCount].join('|');
+    const dustKey = [config.seed, env.particleCount].join('|');
+    if (force || envKey !== this.keys.env) { this.buildEnvironment(); this.keys.env = envKey; }
+    if (force || runeKey !== this.keys.rune) { this.buildRunes(); this.keys.rune = runeKey; }
+    if (force || dustKey !== this.keys.dust) { this.buildParticles(); this.keys.dust = dustKey; }
+
+    this.ground.scale.setScalar(env.groundRadius);
+    this.portal.scale.setScalar(this.portalScale);
+    this.portal.position.y = this.centerY;
+    this.portalLight.position.set(0, this.centerY + 0.4, 2.6); // Separada para no quemar el cristal
+    this.satellites.count = crystal.count;
+
+    // Calidad y sombras
+    const q = QUALITY[config.quality];
+    const shadow = this.keyLight.shadow;
+    if (q.shadow && shadow.mapSize.x !== q.shadow) {
+      shadow.mapSize.set(q.shadow, q.shadow);
+      shadow.dispose();
+      shadow.map = null;
+    }
+    this.keyLight.castShadow = lighting.shadows && q.shadow > 0;
+
+    // Cámara: solo se mueve si cambió su configuración (o se pide)
+    const camChanged = !prev || JSON.stringify([prev.camera.position, prev.camera.target, prev.camera.fov]) !== JSON.stringify([camera.position, camera.target, camera.fov]);
+    if (camChanged || prev.quality !== config.quality) this.resize();
+    if (moveCamera || camChanged) this.goToView('general', !prev);
+    this.controls.autoRotate = camera.autoRotate && !animation.reducedMotion;
+
+    this.syncUI();
+    if (persist) this.schedulePersist();
+    this.countObjects();
+    return warnings;
+  }
+
+  setState(state) {
+    if (!Object.hasOwn(STATES, state)) return false;
+    this.config.animation.state = state;
+    this.syncUI();
+    this.schedulePersist();
+    return true;
+  }
+
+  nextState() {
+    const list = Object.keys(STATES);
+    this.setState(list[(list.indexOf(this.config.animation.state) + 1) % list.length]);
+  }
+
+  getConfig() { return structuredClone(this.config); }
+
+  countObjects() {
+    this.objectCount = 0;
+    this.scene.traverse(() => { this.objectCount++; });
+  }
+
+  /* ---------- 9. Interfaz y cámara ---------- */
+  syncUI() {
+    for (const el of this.ui.panel.querySelectorAll('[data-path]')) {
+      const value = el.dataset.path.split('.').reduce((o, k) => o[k], this.config);
+      if (el.type === 'checkbox') el.checked = value;
+      else {
+        if (el.dataset.path === 'preset' && ![...el.options].some((o) => o.value === value)) el.add(new Option(value, value));
+        el.value = value;
+      }
+    }
+    if (document.activeElement !== this.seedInput) this.seedInput.value = this.config.seed;
+    const { state, paused } = this.config.animation;
+    for (const b of this.ui.panel.querySelectorAll('[data-state]')) b.setAttribute('aria-pressed', String(b.dataset.state === state));
+    const text = `Estado: ${STATES[state].label}${paused ? ' (en pausa)' : ''}`;
+    if (this.ui.estado.textContent !== text) this.ui.estado.textContent = text;
+    document.documentElement.style.setProperty('--acento', `rgb(${hexToRgb(this.config.portal.color).join(',')})`);
+  }
+
+  message(text) { this.ui.mensaje.textContent = text; }
+
+  goToView(name, instant = false) {
+    const { camera } = this.config, y = this.centerY, t = this.tween;
+    const views = {
+      general: [camera.position, camera.target],
+      frontal: [{ x: 0, y, z: 11.5 }, { x: 0, y: y - 0.5, z: 0 }],
+      detalle: [{ x: 1.5, y: y + 0.6, z: 3.8 }, { x: 0, y: y + 0.1, z: 0 }],
+      cenital: [{ x: 0, y: 15, z: 0.05 }, { x: 0, y: 1, z: 0 }]
+    };
+    // Vacía la inercia pendiente de OrbitControls para que no compita con la transición
+    this.controls.enableDamping = false; this.controls.update(); this.controls.enableDamping = true;
+    t.fromP.copy(this.camera.position); t.fromT.copy(this.controls.target);
+    t.toP.copy(views[name][0]); t.toT.copy(views[name][1]);
+    t.t = 0; t.active = true;
+    if (instant || this.config.animation.reducedMotion) this.updateTween(10);
+  }
+
+  updateTween(dt) {
+    const t = this.tween;
+    t.t = Math.min(1, t.t + dt / 1.1);
+    const k = easeInOutCubic(t.t);
+    this.camera.position.lerpVectors(t.fromP, t.toP, k);
+    this.controls.target.lerpVectors(t.fromT, t.toT, k);
+    this.camera.lookAt(this.controls.target);
+    if (t.t === 1) { t.active = false; this.controls.update(); }
+  }
+
+  togglePanel() {
+    const hidden = this.ui.panel.classList.toggle('oculto');
+    this.ui.toggle.setAttribute('aria-expanded', String(!hidden));
+    this.resize();
+  }
+
+  bindUI() {
+    const signal = this.abort.signal;
+    const on = (target, type, fn) => target.addEventListener(type, fn, { signal });
+    on(this.ui.panel, 'input', (e) => {
+      const el = e.target, path = el.dataset.path;
+      if (!path) return;
+      if (path === 'preset') {
+        this.applyConfig(Object.hasOwn(PRESETS, el.value) ? PRESETS[el.value] : { preset: el.value });
+        return;
+      }
+      const value = el.type === 'checkbox' ? el.checked : el.type === 'range' ? Number(el.value) : el.value;
+      const keys = path.split('.'), patch = {};
+      keys.slice(0, -1).reduce((o, k) => (o[k] = {}), patch)[keys.at(-1)] = value;
+      if (['portal', 'crystal', 'environment', 'lighting'].includes(keys[0]) && keys[1] !== 'shadows') patch.preset = 'personalizado';
+      this.applyConfig(patch);
+    });
+    on(this.ui.panel, 'click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.state) this.setState(b.dataset.state);
+      if (b.dataset.view) this.goToView(b.dataset.view);
+      if (b.dataset.action) this.runAction(b.dataset.action);
+    });
+    on(this.ui.toggle, 'click', () => this.togglePanel());
+    on(this.persistBox, 'change', () => this.persist());
+    on(window, 'keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest?.('textarea, select, input:not([type=checkbox]):not([type=range])')) return;
+      const key = e.key.toLowerCase();
+      if (e.code === 'Space') {
+        if (e.target.closest?.('button, summary, input')) return; // Conserva el comportamiento nativo
+        e.preventDefault();
+        if (!e.repeat) this.nextState();
+      } else if (key === 'r') this.goToView('general');
+      else if (key === 'h') this.togglePanel();
+    });
+    on(window, 'resize', () => this.resize());
+    on(document, 'visibilitychange', () => {
+      if (document.hidden) this.renderer.setAnimationLoop(null); // Pausa sin tocar el estado
+      else { this.timer.reset(); this.renderer.setAnimationLoop(this.frame); }
+    });
+    on(matchMedia('(prefers-reduced-motion: reduce)'), 'change', (e) => this.applyConfig({ animation: { reducedMotion: e.matches } }));
+    on(this.renderer.domElement, 'webglcontextlost', (e) => { e.preventDefault(); window.__showFatal('Se perdió el contexto WebGL', 'La GPU reinició el contexto. Espera o recarga.'); });
+    on(this.renderer.domElement, 'webglcontextrestored', () => { document.getElementById('error').hidden = true; });
+    on(window, 'pagehide', (e) => { if (!e.persisted) this.dispose(); });
+  }
+
+  /* ---------- 10. JSON, persistencia y captura ---------- */
+  runAction(action) {
+    if (action === 'regenerar') {
+      const raw = this.seedInput.value.trim();
+      const warnings = this.applyConfig({ seed: raw === '' ? NaN : Number(raw) }, { force: true });
+      this.seedInput.value = this.config.seed;
+      this.message(warnings.join('\n') || `Entorno regenerado con semilla ${this.config.seed}.`);
+    } else if (action === 'exportar') {
+      this.jsonBox.value = JSON.stringify(this.config, null, 2);
+      this.download('portal-config.json', 'data:application/json;charset=utf-8,' + encodeURIComponent(this.jsonBox.value));
+      this.message('JSON exportado.');
+    } else if (action === 'importar') this.message(this.importJSON(this.jsonBox.value).message);
+    else if (action === 'copiar') this.copyConfig();
+    else if (action === 'restablecer') {
+      this.persistBox.checked = false;
+      const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.applyConfig({ animation: { reducedMotion } }, { base: DEFAULT_CONFIG, moveCamera: true });
+      this.persist();
+      this.message('Valores restablecidos.');
+    } else if (action === 'captura') {
+      this.renderer.render(this.scene, this.camera); // Frame recién dibujado: no hace falta preserveDrawingBuffer
+      this.download('portal-arcano.png', this.renderer.domElement.toDataURL('image/png'));
+      this.message('Captura PNG generada.');
+    }
+  }
+
+  download(name, href) {
+    const a = document.createElement('a');
+    a.href = href; a.download = name;
+    a.click();
+  }
+
+  importJSON(text) {
+    if (!text.trim()) return { ok: false, message: 'Pega primero un JSON en el cuadro.' };
+    if (text.length > 100000) return { ok: false, message: 'El texto supera 100 000 caracteres.' };
+    let data;
+    try { data = JSON.parse(text); }
+    catch (err) { return { ok: false, message: `JSON mal formado: ${err.message}` }; }
+    if (!isObject(data) || !Object.keys(data).some((k) => Object.hasOwn(SCHEMA, k)))
+      return { ok: false, message: 'El JSON debe ser un objeto con claves como "portal", "seed" o "camera".' };
+    // Lo ausente se completa con los valores por defecto
+    const warnings = this.applyConfig(data, { base: DEFAULT_CONFIG, moveCamera: true });
+    return { ok: true, message: warnings.length ? `Importado con avisos:\n${warnings.slice(0, 8).join('\n')}` : 'Configuración importada.' };
+  }
+
+  async copyConfig() {
+    const text = JSON.stringify(this.config, null, 2);
+    this.jsonBox.value = text;
+    try {
+      await navigator.clipboard.writeText(text);
+      this.message('Configuración copiada.');
+    } catch {
+      this.jsonBox.closest('details').open = true;
+      this.jsonBox.select();
+      this.message('No se pudo usar el portapapeles: el texto está seleccionado, pulsa Ctrl/Cmd+C.');
+    }
+  }
+
+  schedulePersist() {
+    if (!this.persistBox.checked) return;
+    clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => this.persist(), 300);
+  }
+
+  persist() {
+    clearTimeout(this.persistTimer);
+    const on = this.persistBox.checked, text = JSON.stringify(this.config);
+    try { on ? localStorage.setItem(STORAGE_KEY, text) : localStorage.removeItem(STORAGE_KEY); } catch { /* almacenamiento bloqueado: se ignora */ }
+    try { history.replaceState(null, '', location.pathname + location.search + (on ? '#cfg=' + encodeURIComponent(text) : '')); } catch { /* file:// restringido */ }
+  }
+
+  loadSaved() {
+    const readers = [
+      () => (location.hash.startsWith('#cfg=') ? decodeURIComponent(location.hash.slice(5)) : null),
+      () => localStorage.getItem(STORAGE_KEY)
+    ];
+    for (const read of readers) {
+      try {
+        const data = JSON.parse(read());
+        if (isObject(data)) return data;
+      } catch { /* dato corrupto o inaccesible: se prueba la siguiente fuente */ }
+    }
+    return null;
+  }
+
+  /* ---------- 12. Resize ---------- */
+  resize() {
+    const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
+    const q = QUALITY[this.config.quality];
+    const ratio = Math.min(window.devicePixelRatio || 1, q.dpr);
+    this.renderer.setPixelRatio(ratio);
+    this.renderer.setSize(w, h);
+    // El encuadre compensa el espacio que ocupa el panel
+    const open = !this.ui.panel.classList.contains('oculto'), mobile = w <= 700;
+    const panelW = open && !mobile ? this.ui.panel.offsetWidth : 0;
+    const panelH = open && mobile ? this.ui.panel.offsetHeight : 0;
+    const freeW = Math.max(100, w - panelW), freeH = Math.max(100, h - panelH);
+    const k = Math.max(h / freeH, (h / freeW) * 0.95, 1);
+    const half = THREE.MathUtils.degToRad(this.config.camera.fov / 2);
+    this.camera.fov = Math.min(100, THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) * k)));
+    this.camera.aspect = w / h;
+    this.camera.setViewOffset(w, h, panelW / 2, panelH / 2, w, h); // También actualiza la proyección
+    this.mat.dust.uniforms.uScale.value = h * ratio;
+  }
+
+  /* ---------- 11. Animación y máquina de estados ---------- */
+  frame(timestamp) {
+    this.timer.update(timestamp);
+    const raw = Math.min(this.timer.getDelta(), 0.05); // Delta limitado
+    const { animation: anim, portal, crystal, lighting, environment: env, quality } = this.config;
+    const dt = anim.paused ? 0 : raw * anim.timeScale;
+    const calm = anim.reducedMotion;
+    const motion = calm ? 0.2 : 1;
+    const mix = this.mix, target = STATES[anim.state];
+    const blend = 1 - Math.exp(-dt * 2.2);
+    for (let i = 0; i < MIX_KEYS.length; i++) {
+      const key = MIX_KEYS[i];
+      mix[key] = lerp(mix[key], target[key], blend);
+    }
+    this.clockShader += dt * mix.shader * motion;
+    this.clockCrystal += dt * crystal.speed * mix.orbit * motion;
+    this.clockDust += dt * mix.flow * motion;
+    this.clockPulse += dt;
+    const pulse = calm ? 0 : mix.pulse * (0.5 + 0.5 * Math.sin(this.clockPulse * 4));
+
+    // Anillos: en "activado" el segmentado invierte su giro y se alinea con el exterior
+    const speed = portal.ringSpeed * mix.ring * motion * dt;
+    this.outerAngle += speed;
+    this.innerAngle += speed * lerp(-1.6, 1, mix.sync);
+    const step = (Math.PI * 2) / 18;
+    const diff = THREE.MathUtils.euclideanModulo(this.outerAngle - this.innerAngle + step / 2, step) - step / 2;
+    this.innerAngle += diff * mix.sync * Math.min(1, dt * 2);
+    this.outerRing.rotation.z = this.outerAngle;
+    this.runeGroup.rotation.z = this.outerAngle * 0.4;
+    this.segmentRing.rotation.z = this.innerAngle;
+
+    const glow = portal.glowIntensity;
+    const m = this.mat;
+    m.vortex.uniforms.uTime.value = this.clockShader;
+    m.vortex.uniforms.uActivation.value = mix.sync;
+    m.vortex.uniforms.uIntensity.value = portal.shaderIntensity * (0.55 + glow * 0.3) * (1 + (mix.shader - 1) * 0.35 + pulse * 0.25);
+    m.rune.uniforms.uTime.value = this.clockShader;
+    m.rune.uniforms.uIntensity.value = glow * mix.light * 0.8 + pulse * 0.5;
+    m.metal.emissiveIntensity = glow * (0.1 * mix.light + pulse * 0.2);
+    m.segment.emissiveIntensity = glow * (0.18 * mix.light + pulse * 0.3);
+    m.trim.emissiveIntensity = glow * (0.35 * mix.light + pulse * 0.4);
+    m.ground.emissiveIntensity = glow * (0.22 * mix.light + pulse * 0.25);
+    m.glow.opacity = clamp(glow * (0.12 * mix.light + pulse * 0.08), 0, 0.8);
+    m.crystal.emissiveIntensity = 0.18 + (mix.light - 1) * 0.15 + pulse * 0.2;
+    m.halo.opacity = clamp(0.12 * mix.light + pulse * 0.1, 0, 0.8);
+    this.portalLight.intensity = lighting.portalLightIntensity * mix.light * (1 + pulse * 0.35);
+
+    const f = (this.clockPulse * 0.7) % 1;
+    this.wave.scale.setScalar(2.4 + f * 1.8);
+    m.wave.opacity = calm ? 0 : mix.pulse * (1 - f) * 0.7;
+    this.wave.visible = m.wave.opacity > 0.01;
+
+    // Cristales
+    const cy = this.centerY, t = this.clockCrystal, amp = crystal.floatAmplitude * (calm ? 0.4 : 1);
+    this.crystal.position.set(0, cy + Math.sin(t * 1.5) * amp + mix.lift * 0.6, 0); // Centrado en el anillo
+    this.crystal.rotation.y = t * 0.8;
+    this.crystal.scale.set(1, 1.6, 1).multiplyScalar(1 + mix.lift * 0.15);
+    const orbit = Math.max(crystal.orbitRadius, 2.57 * this.portalScale + 0.35);
+    const d = this.dummy;
+    for (let i = 0; i < crystal.count; i++) {
+      const a = (i / crystal.count) * Math.PI * 2 + t * 0.25;
+      d.position.set(Math.cos(a) * orbit, cy - 0.6 + Math.sin(i * 2.4) * 0.9 + Math.sin(t * 1.3 + i) * amp + mix.lift * 0.4, Math.sin(a) * orbit);
+      d.rotation.set(0.25, t + i, 0.15);
+      d.scale.set(1, 1.7, 1).multiplyScalar(0.75 + (i % 3) * 0.2);
+      d.updateMatrix();
+      this.satellites.setMatrixAt(i, d.matrix);
+    }
+    this.satellites.instanceMatrix.needsUpdate = true;
+
+    m.dust.uniforms.uTime.value = this.clockDust;
+    m.dust.uniforms.uOpacity.value = clamp(0.55 + mix.flow * 0.15, 0, 1);
+    this.particles.geometry.setDrawRange(0, Math.floor(env.particleCount * QUALITY[quality].particles * mix.density * (calm ? 0.35 : 1)));
+
+    if (this.tween.active) this.updateTween(raw);
+    else this.controls.update(raw);
+    this.renderer.render(this.scene, this.camera);
+
+    this.frames++; this.statsTime += raw;
+    if (this.statsTime >= 0.5) {
+      const info = this.renderer.info;
+      this.ui.stats.textContent = `FPS: ${Math.round(this.frames / this.statsTime)} · objetos: ${this.objectCount} · draw calls: ${info.render.calls} · triángulos: ${info.render.triangles} · geometrías: ${info.memory.geometries}`;
+      this.frames = 0; this.statsTime = 0;
+    }
+  }
+
+  /* ---------- 12b. Pruebas internas ---------- */
+  runSelfTests() {
+    const snapshot = this.getConfig();
+    const results = {};
+    const test = (name, fn) => { try { results[name] = fn() === true; } catch (err) { results[name] = `error: ${err.message}`; } };
+    const silent = { persist: false };
+    test('configPorDefectoValida', () => validateConfig(DEFAULT_CONFIG).warnings.length === 0);
+    test('colorInvalidoSeguro', () => {
+      const r = validateConfig({ portal: { color: 'rojo' } });
+      return r.config.portal.color === DEFAULT_CONFIG.portal.color && r.warnings.length === 1;
+    });
+    test('rngDeterminista', () => {
+      const a = createRng(42), b = createRng(42);
+      return Array.from({ length: 20 }, () => a() === b()).every(Boolean);
+    });
+    test('grafoCompleto', () => ['Portal', 'CristalCentral', 'Pedestal', 'Suelo', 'LuzPrincipal'].every((n) => this.scene.getObjectByName(n) !== undefined));
+    test('colorActualizaMaterial', () => {
+      this.applyConfig({ portal: { color: '#ff0000' } }, silent);
+      return this.mat.vortex.uniforms.uColor.value.getHexString() === 'ff0000' && this.mat.metal.emissive.getHexString() === 'ff0000';
+    });
+    test('cambioDeEstado', () => {
+      this.applyConfig({ animation: { state: 'charging' } }, silent);
+      return this.config.animation.state === 'charging';
+    });
+    test('idaYVueltaJSON', () => {
+      const before = this.getConfig();
+      const after = validateConfig(JSON.parse(JSON.stringify(before))).config;
+      return after.seed === before.seed && after.portal.color === before.portal.color && after.camera.position.x === before.camera.position.x;
+    });
+    this.applyConfig(snapshot, silent);
+    return { ok: Object.values(results).every((v) => v === true), results };
+  }
+
+  /* ---------- 12c. Arranque y limpieza ---------- */
+  start() {
+    this.initCore();
+    this.initMaterials();
+    this.buildStatic();
+    this.buildPortal();
+    this.buildLights();
+    if (window.innerWidth <= 700) { this.ui.panel.classList.add('oculto'); this.ui.toggle.setAttribute('aria-expanded', 'false'); }
+    const saved = this.loadSaved();
+    this.persistBox.checked = saved !== null;
+    this.applyConfig(saved ?? {}, { base: DEFAULT_CONFIG, persist: false });
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) this.applyConfig({ animation: { reducedMotion: true } }, { persist: false });
+    this.bindUI();
+    this.timer.connect(document);
+    this.frame(performance.now());
+    this.ui.carga.hidden = true;
+    if (!document.hidden) this.renderer.setAnimationLoop(this.frame);
+  }
+
+  dispose() {
+    this.renderer.setAnimationLoop(null);
+    this.abort.abort();
+    clearTimeout(this.persistTimer);
+    this.timer.dispose();
+    this.controls.dispose();
+    this.disposeEnvironment();
+    this.disposeRunes();
+    this.disposeParticles();
+    const geometries = new Set([this.unitBox, this.shaftGeo, this.chunkGeo, this.runeGeo]);
+    this.scene.traverse((o) => { if (o.isMesh) geometries.add(o.geometry); if (o.isInstancedMesh) o.dispose(); });
+    geometries.forEach((g) => g.dispose());
+    Object.values(this.mat).forEach((mat) => mat.dispose());
+    this.textures.forEach((tex) => tex.dispose());
+    this.keyLight.shadow.dispose();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}
+
+/* ============ ARRANQUE ============ */
+if (!document.createElement('canvas').getContext('webgl2')) {
+  window.__showFatal('WebGL 2 no está disponible', 'Three.js 0.188.0 necesita WebGL 2. Activa la aceleración por hardware o prueba otro navegador.');
+} else {
+  try {
+    const app = new PortalApp();
+    app.start();
+    window.__PORTAL_APP__ = {
+      getConfig: () => app.getConfig(),
+      applyConfig: (config) => app.applyConfig(config),
+      setState: (state) => app.setState(state),
+      runSelfTests: () => app.runSelfTests()
+    };
+  } catch (err) {
+    console.error(err);
+    window.__showFatal('No se pudo iniciar la escena', err.message);
+  }
+}
+</script>
+</body>
+</html>
